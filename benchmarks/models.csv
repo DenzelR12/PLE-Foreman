@@ -1,0 +1,11 @@
+model_api,best_dev_score,best_harness,cost_per_task_usd,runtime_min,source,notes
+google-cloud/gemini-4-neon,0.599,hermes,13.01,61,ple-bench leaderboard 2026-12-08,Overall dev leader; also leads electrical (codex) and mechanical (openhands) per-discipline
+google-cloud/gemini-4-neon,0.591,agy,8.84,44,ple-bench leaderboard 2026-12-08,Near-leader score at ~32% less cost than hermes pairing
+google-cloud/gemini-4-neon,0.563,claude-code,7.94,42,ple-bench leaderboard 2026-12-08,Cheapest Neon pairing within 0.036 of the leader
+google-cloud/gemini-4-neon,0.539,opencode,7.18,40,ple-bench leaderboard 2026-12-08,Cheapest Neon pairing overall
+google-cloud/gemini-4-carbon,0.553,claude-code,17.71,121,ple-bench leaderboard 2026-12-08,Leads structural discipline (with opencode) per leaderboard notes
+google-cloud/gemini-4-carbon,0.538,agy,5.10,45,ple-bench leaderboard 2026-12-08,Cheapest strong pairing on the board; score within 0.061 of overall leader
+google-cloud/claude-opus-5-5,0.551,claude-code,17.30,63,ple-bench leaderboard 2026-12-08,Leads civil discipline (with codex) per leaderboard notes; also the rubric judge model
+google-cloud/claude-opus-5-5,0.549,codex,30.38,110,ple-bench leaderboard 2026-12-08,Same score as claude-code pairing at ~76% more cost - dominated
+google-cloud/claude-opus-5-5,0.492,opencode,11.87,41,ple-bench leaderboard 2026-12-08,Cheapest Opus pairing
+google-cloud/claude-opus-5-5,0.474,pi,13.29,71,ple-bench leaderboard 2026-12-08,The plan-verify sample family baseline (pi-opus lineage)
