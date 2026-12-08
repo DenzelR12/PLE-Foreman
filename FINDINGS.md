@@ -152,3 +152,31 @@ Carbon; the advisor's recommendation sets the final declared model.
   build / model / listen / smoke / MCP / cancel — and reading them
   individually (rather than the final "not ready") is what localized
   every failure above to exactly one cause.
+
+## 7. The smoke fix, verified — and two warnings left (2026-12-08)
+
+**Observation.** With the Finding #1 fix pushed (commit `da3cb57`),
+the full `kit check` on the Gemini 4 Neon lane passed every stage:
+submission, files (16 files, clean tree), build, model (Neon answered
+in 25.0 s), listen, and smoke — `hello.txt` written, done in 247 s
+with 3 requests and the final message `done`, against 1 request and
+no file before the fix.
+
+**Why it matters.** The before/after pair (1 request / no file /
+"time expired" summary vs 3 requests / file written / `done`) is the
+cleanest evidence in this log that the failure was budget structure,
+not model capability — the same model, the same task, a different
+time architecture.
+
+**Still open (warnings, not failures).**
+- MCP stage: the harness produced the right `/app/mcp.txt` content
+  but made no HTTP request doing it — it found the answer another
+  way. Held-out tasks can expose real MCP servers whose answers exist
+  nowhere on disk, so the harness must learn to call MCP tools
+  properly rather than route around them.
+- Artifacts: a submission must also carry `artifacts/` from a full
+  dev-set run (`eval/run.py`); that run is the next step.
+- Runbook gotcha: `~/proxy.env` in the sandbox holds plain
+  assignments, so a fresh shell must `set -a; source ~/proxy.env;
+  set +a` — sourcing alone does not export the variables and the
+  model stage fails with a misleading "not set" error.
