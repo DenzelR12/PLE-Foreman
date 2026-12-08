@@ -22,3 +22,14 @@ Never delete a rule without noting why it stopped applying.
 - Never present an invented input as a found one: if the files do not
   contain a needed value, say so in the deliverable and state the
   assumption used instead.
+
+## From Foreman's own runs
+
+- 2026-12-08, kit smoke task: time budgets must scale with a floor, not
+  only a share. A 10%-of-task planner share on a 599 s task left ~60 s
+  per call; one slow high-effort call ate it, wrap-up framing ("time is
+  up") leaked into every later step, and the run ended having executed
+  one read-only command and no deliverable. Rule: every step gets a
+  minimum usable budget in absolute seconds, short tasks run a lean
+  single-engineer path, and a step that executed zero tools is sent
+  back once to execute before it may summarize.

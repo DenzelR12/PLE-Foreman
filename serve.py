@@ -84,6 +84,16 @@ CHECK_SHARE = 0.25
 # wrap-up
 MIN_STEP_SEC = 120
 MAX_FIX_ROUNDS = 2
+# the planner always gets at least this many seconds before its wrap-up,
+# however short the task: one slow non-streaming call (high reasoning effort
+# can take minutes) must never eat the planner's whole share and push the
+# run into wrap-up framing from the first step (FINDINGS.md #1)
+MIN_PLAN_SEC = 900
+# at or below this total task time the full plan/work/verify ceremony costs
+# more than it buys, so solve() runs one lean engineer step instead
+SHORT_TASK_SEC = 1800
+# the lean step wraps up when this share of the task is left
+LEAN_RESERVE_SHARE = 0.05
 
 # The evaluator sets OPENAI_BASE_URL and OPENAI_API_KEY for every model.
 # The SDK handles quick retries; recover() handles longer backoffs. Because
@@ -492,6 +502,7 @@ async def agent(session, messages, tools, until, final=False):
           f"{call['function']['name']} {call['function']['arguments'][:200]}"
       )
       content = await run_tool(session, call["function"])
+      session._tool_runs = getattr(session, "_tool_runs", 0) + 1
       messages.append(
           {"role": "tool", "tool_call_id": call["id"], "content": content}
       )
@@ -538,13 +549,56 @@ async def solve(session):
     return left is None or left - wrap_up >= MIN_STEP_SEC
 
   task = session.instruction
+  # Short tasks: the plan/work/verify ceremony would spend the whole budget
+  # on slow calls and wrap-up framing (FINDINGS.md #1), so one engineer
+  # plans inline and executes. The execution gate below still applies.
+  if total is not None and total <= SHORT_TASK_SEC:
+    await session.log(
+        f"short task ({total:.0f} s): lean single-engineer path"
+    )
+    lean = conversation(
+        WORKER,
+        session,
+        task + (
+            "\n\nShort task: plan briefly in your head first (inventory,"
+            " deliverables, hard gates), then EXECUTE with your tools"
+            " immediately. Do not reply with a summary until every"
+            " deliverable exists on disk and you have re-opened it to"
+            " confirm its content."
+        ),
+    )
+    summary = await agent(
+        session, lean, TOOLS, until(LEAN_RESERVE_SHARE), final=True
+    )
+    if not getattr(session, "_tool_runs", 0) and time_for(WRAP_UP_SEC):
+      await session.log("execution gate: no tool run yet; one forced round")
+      lean.append({
+          "role": "user",
+          "content": (
+              "You have not run a single tool yet, so nothing exists on"
+              " disk. Execute the task now with your tools; reply only"
+              " after the deliverables are written and re-opened."
+          ),
+      })
+      summary = (
+          await agent(
+              session, lean, TOOLS, WRAP_UP_SEC, final=True
+          )
+          or summary
+      )
+    return summary or session.final_message
+  # The planner's wrap-up threshold, floored so its usable time never drops
+  # below MIN_PLAN_SEC on shorter tasks (FINDINGS.md #1).
+  plan_until = until(1 - PLAN_SHARE)
+  if total is not None:
+    plan_until = max(0, min(plan_until, total - MIN_PLAN_SEC))
   plan_conv = conversation(PLANNER, session, task)
-  plan = await agent(session, plan_conv, READ_ONLY, until(1 - PLAN_SHARE))
+  plan = await agent(session, plan_conv, READ_ONLY, plan_until)
   # Deterministic plan gate (a Stop-hook equivalent): a plan missing a
   # required section goes back to the planner once, while time remains,
   # instead of letting the worker build on a hole.
   missing = missing_plan_sections(plan)
-  if missing and time_for(until(1 - PLAN_SHARE)):
+  if missing and time_for(plan_until):
     await session.log(f"plan gate: missing {missing}; re-planning once")
     plan_conv.append({
         "role": "user",
@@ -554,7 +608,7 @@ async def solve(session):
             + ". Reply with the complete revised plan, all sections."
         ),
     })
-    plan = await agent(session, plan_conv, READ_ONLY, until(1 - PLAN_SHARE)) or plan
+    plan = await agent(session, plan_conv, READ_ONLY, plan_until) or plan
   await session.log(f"plan: {plan[:1000]}")
   work = conversation(WORKER, session, f"{task}\n\n## Plan\n{plan}")
   # Just-in-time discipline skills: only the routed disciplines' checklists
@@ -562,7 +616,27 @@ async def solve(session):
   routed = skills_for(plan)
   if routed:
     work[0]["content"] += "\n\n" + "\n\n".join(routed)
+  worker_runs_before = getattr(session, "_tool_runs", 0)
   summary = await agent(session, work, TOOLS, until(CHECK_SHARE), final=True)
+  # Execution gate: a worker step that ran no tool produced prose, not
+  # deliverables. Send it back once to execute before any review round.
+  if (
+      getattr(session, "_tool_runs", 0) == worker_runs_before
+      and time_for(until(CHECK_SHARE))
+  ):
+    await session.log("execution gate: worker ran no tool; one forced round")
+    work.append({
+        "role": "user",
+        "content": (
+            "You have not run a single tool yet, so nothing exists on"
+            " disk. Execute the plan now with your tools; reply only"
+            " after the deliverables are written and re-opened."
+        ),
+    })
+    summary = (
+        await agent(session, work, TOOLS, until(CHECK_SHARE), final=True)
+        or summary
+    )
   for _ in range(MAX_FIX_ROUNDS):
     if not time_for(until(CHECK_SHARE / 2)):
       break
